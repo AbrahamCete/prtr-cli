@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -295,6 +296,12 @@ func TestMainSIGTERMTerminatesStalledPipesAndSlowFetch(t *testing.T) {
 			var exitErr *exec.ExitError
 			if !errorAsExit(waitErr, &exitErr) || exitErr.ExitCode() != 1 {
 				t.Fatalf("expected exit 1 after SIGTERM during fetch, got %v stderr=%s", waitErr, stderr.String())
+			}
+			var envelope struct {
+				Error struct{ Code, Message string }
+			}
+			if err := json.Unmarshal(stderr.Bytes(), &envelope); err != nil || envelope.Error.Code != "canceled" || envelope.Error.Message == "" {
+				t.Fatalf("SIGTERM must still print the structured error, got %q (%v)", stderr.String(), err)
 			}
 		case <-time.After(2 * time.Second):
 			_ = cmd.Process.Kill()

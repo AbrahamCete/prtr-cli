@@ -65,11 +65,27 @@ func resolvePlace(kind string, index map[string]string, places []place, text str
 	if name, ok := index[FoldSearch(text)]; ok {
 		return name, nil
 	}
+	if name, ok := resolveBilingual(index, text); ok {
+		return name, nil
+	}
 	names := make([]string, len(places))
 	for i, p := range places {
 		names[i] = p.name
 	}
 	return "", &ValidationError{Message: fmt.Sprintf("unknown %s %q; expected one of: %s", kind, clip(text), strings.Join(names, ", "))}
+}
+
+// resolveBilingual accepts a name written in two languages, such as "Araba/Álava", when
+// every part names the same place.
+func resolveBilingual(index map[string]string, text string) (string, bool) {
+	parts := strings.Split(text, "/")
+	name := index[FoldSearch(parts[0])]
+	for _, part := range parts[1:] {
+		if index[FoldSearch(part)] != name {
+			return "", false
+		}
+	}
+	return name, name != ""
 }
 
 // samePlace compares a published name with a resolved one, tolerating future respelling.

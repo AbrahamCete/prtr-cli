@@ -47,21 +47,43 @@ func StripControlAndBiDi(s string) string {
 	return b.String()
 }
 
+// stripInvisible removes everything StripControlAndBiDi does, plus every other rune that
+// renders as nothing: format characters (zero-width space, word joiner, soft hyphen, byte
+// order mark, tags), variation selectors, and default-ignorable code points.
+func stripInvisible(s string) string {
+	return strings.Map(func(r rune) rune {
+		if isControlOrFormatRune(r) || unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// Credential patterns. Key names may have a prefix (access_token, x-api-key), a suffix
+// (secret_key), and plain or JSON-escaped quotes around them.
 var (
-	reURL        = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>]+`)
-	reAuth       = regexp.MustCompile(`(?i)\bauthorization\s*[:=]\s*[^\r\n,;]+`)
-	reBareBearer = regexp.MustCompile(`(?i)\bbearer\s+[^\s,;]+`)
-	reBearer     = regexp.MustCompile(`(?i)\b(bearer|token|apikey|api_key|password|secret)\s*[:=]\s*[^\s,;]+`)
+	// Any URL, whatever its scheme. The first form also covers passwords with quotes or '@'.
+	reURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://(?:\S*@[^\s"'<>]*|[^\s"'<>]+)`)
+	// user:password@host without a scheme.
+	reUserinfo = regexp.MustCompile(`[^\s"'<>:/@]*:[^\s"'<>]+@[^\s"'<>]+`)
+	// Authorization and Cookie values may hold commas, semicolons, and spaces, so everything
+	// after them is dropped.
+	reHeader = regexp.MustCompile(`(?i)([\w-]*(?:authorization|cookie))\\*["']?\s*[:=].*`)
+	reSecret = regexp.MustCompile(`(?i)([\w-]*(?:bearer|token|api[_-]?key|passwd|password|pwd|secret)(?:[_-][\w-]*)?)\\*["']?\s*[:=]\s*` +
+		`(?:\\+"[^"]*"?|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|(?:(?:basic|bearer|digest)\s+)?[^\s,;]+)`)
+	// "Bearer X"; the space may be missing because control characters such as tabs are stripped.
+	reBareBearer = regexp.MustCompile(`(?i)bearer\s*[^\s,;]+`)
 )
 
-// RedactSensitive strips control/BiDi runes first so injected formatting cannot split
-// secret patterns, then redacts URLs, credentials, and Bearer tokens from diagnostics.
+// RedactSensitive strips invisible runes first so injected formatting cannot split secret
+// patterns, then redacts URLs, credentials, cookies, and Bearer tokens from diagnostics.
 func RedactSensitive(s string) string {
-	clean := StripControlAndBiDi(s)
+	clean := stripInvisible(s)
 	clean = reURL.ReplaceAllString(clean, "[redacted-url]")
-	clean = reAuth.ReplaceAllString(clean, "Authorization=[redacted]")
+	clean = reHeader.ReplaceAllString(clean, "$1=[redacted]")
+	clean = reSecret.ReplaceAllString(clean, "$1=[redacted]")
+	clean = reUserinfo.ReplaceAllString(clean, "[redacted-userinfo]")
 	clean = reBareBearer.ReplaceAllString(clean, "Bearer=[redacted]")
-	clean = reBearer.ReplaceAllString(clean, "$1=[redacted]")
 	return strings.TrimSpace(clean)
 }
 

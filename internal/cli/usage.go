@@ -19,8 +19,9 @@ Commands:
 Notes:
   - Output is JSON; --human prints text instead.
   - Without --year, the newest published file is used.
-  - Files up to 2016 hold only values above the reporting thresholds; files from 2017 on
-    hold every value above zero. Do not compare across that break.
+  - Files up to 2016 are limited by reporting thresholds: per value for emissions, per
+    facility and year for waste. Files from 2017 on hold every value above zero. Do not
+    compare across that break.
   - Source: PRTR-España (MITECO). Reuse requires citing the source:
     https://prtr-es.miteco.gob.es/pie/Aviso-Legal-637102007.html
   - The files contain no coordinates.
@@ -59,7 +60,8 @@ List pollutant releases of one year in kg, largest first.
 
 Flags:
   --year YYYY          Year from 2001 (default: newest published file)
-  --pollutant TEXT     Symbol (CO2, NOx, PM10), full name, or the start of its words
+  --pollutant TEXT     Symbol (CO2, NOx, PM10), full name, or the start of its words.
+                       An exact name wins; a warning lists others that also match
   --medium MEDIUM      air, water, soil, or wastewater (sent to an external treatment plant)
   --facility CODE      PRTR facility code
   --name TEXT          Words in the facility name
@@ -82,7 +84,9 @@ Flags:
   --province NAME      Province of the facility
 ` + usagePage + `
 The source labels only hazardous waste sent within Spain. "unlabelled" rows are mostly
-non-hazardous, but the file does not say so.
+non-hazardous, but the file does not say so. Recipients must be named for cross-border
+movements of hazardous waste, so to find all hazardous waste query "named_recipient" as well
+as "hazardous_within_spain".
 `
 
 const usagePollutants = `Usage: prtr pollutants [flags]

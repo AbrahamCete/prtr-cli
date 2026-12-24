@@ -1686,7 +1686,7 @@ func handleInitialize(id json.RawMessage, version string, params json.RawMessage
 				"name":    "prtr-cli",
 				"version": version,
 			},
-			"instructions": "Read-only access to PRTR-España (MITECO): industrial facilities, pollutant emissions (kg/year) and waste transfers (tonnes/year). Cite the source: " + prtr.Attribution + ", " + prtr.LegalNoticeURL + ". Files up to 2016 hold only values above the reporting thresholds and are not comparable with 2017 and later. There are no coordinates. Read the warnings of every result.",
+			"instructions": "Read-only access to PRTR-España (MITECO): industrial facilities, pollutant emissions (kg/year) and waste transfers (tonnes/year). Cite the source: " + prtr.Attribution + ", " + prtr.LegalNoticeURL + ". Files up to 2016 are limited by reporting thresholds (per value for emissions, per facility and year for waste) and are not comparable with 2017 and later. There are no coordinates. Read the warnings of every result.",
 		},
 	}, true
 }
@@ -1805,7 +1805,7 @@ var tools = []tool{
 	},
 	{
 		name:        "prtr_query_waste",
-		description: "Query off-site waste transfers of industrial facilities in one year, in tonnes, largest first. 'total_tonnes' adds up all matching rows. The source labels only hazardous waste sent within Spain; do not report 'unlabelled' rows as non-hazardous.",
+		description: "Query off-site waste transfers of industrial facilities in one year, in tonnes, largest first. 'total_tonnes' adds up all matching rows. The source labels only hazardous waste sent within Spain ('hazardous_within_spain'); do not report 'unlabelled' rows as non-hazardous. Recipient names are reported for cross-border movements of hazardous waste (Royal Decree 508/2007, art. 3.1.b), so to cover all hazardous waste query 'named_recipient' as well as 'hazardous_within_spain'.",
 		properties: withPaging(map[string]any{
 			"year": yearProperty(prtr.FirstWasteYear),
 			"waste_code": map[string]any{
@@ -1816,7 +1816,7 @@ var tools = []tool{
 				"type": "string", "pattern": "^[RrDd]([0-9]{1,2}|[0-9]{4})?$",
 				"description": "'R' (recovery), 'D' (disposal), or an operation such as 'R13' or 'R1301'.",
 			},
-			"label":    enumProperty(prtr.WasteLabels, "How the source labels the recipient."),
+			"label":    enumProperty(prtr.WasteLabels, "How the source labels the recipient. 'hazardous_within_spain': hazardous waste sent within Spain. 'named_recipient': a recipient is named, which the law requires for cross-border movements of hazardous waste. 'unlabelled': the source says nothing."),
 			"facility": facilityProperty(),
 			"name":     stringProperty("Words in the facility name."),
 			"province": provinceProperty(),

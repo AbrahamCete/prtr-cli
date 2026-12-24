@@ -352,3 +352,63 @@ func TestRedactSensitive(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactSensitiveCredentialForms(t *testing.T) {
+	for name, in := range map[string]string{
+		"access token":         "access_token=LEAK",
+		"client secret":        "client_secret: LEAK",
+		"x-api-key":            "x-api-key: LEAK",
+		"api-key":              "api-key=LEAK",
+		"json key":             `{"token":"LEAK"}`,
+		"json key and spaces":  `{"client_secret" : "LEAK LEAK"}`,
+		"json escaped quote":   `{"password":"a\"LEAK"}`,
+		"escaped json":         `{\"token\":\"LEAK LEAK\"}`,
+		"single quotes":        `'pwd': 'LEAK LEAK'`,
+		"passwd":               "passwd=LEAK",
+		"pwd":                  "db-pwd=LEAK",
+		"camel case":           "accessToken=LEAK",
+		"key suffix":           "secret_key=LEAK",
+		"token with scheme":    "x-auth-token: Basic LEAK",
+		"cookie":               "Cookie: a=LEAK; b=LEAK, c=LEAK",
+		"set-cookie":           "Set-Cookie: sid=LEAK; Path=/",
+		"ftp url":              "ftp://u:LEAK@h",
+		"url password with @":  "ftp://u:LEAK@LEAK@h/x",
+		"url without password": "s3://LEAK@bucket",
+		"bare userinfo":        "dial user:LEAK@host failed",
+		"digest":               `Authorization: Digest username="a", realm="b", response=LEAK`,
+		"proxy authorization":  "Proxy-Authorization: Basic LEAK",
+		"json authorization":   `{"Authorization":"Digest a, response=LEAK"}`,
+		"bearer in json":       `{"bearer":"LEAK"}`,
+		"bearer after a tab":   "Bearer\tLEAK",
+		"zero width space":     "Bea\u200brer LEAK",
+		"word joiner":          "to\u2060ken=LEAK",
+		"soft hyphen":          "Authori\u00adzation: Basic LEAK",
+		"byte order mark":      "pass\ufeffword: LEAK",
+		"invisible tag":        "coo\U000e0020kie: a=LEAK",
+		"zero width in url":    "ftp:/\u200b/u:LEAK@h",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := RedactSensitive(in)
+			if strings.Contains(got, "LEAK") || !strings.Contains(got, "[redacted") {
+				t.Errorf("RedactSensitive(%q) = %q", in, got)
+			}
+			if again := RedactSensitive(got); strings.Contains(again, "LEAK") {
+				t.Errorf("second pass leaks: %q", again)
+			}
+		})
+	}
+}
+
+func TestRedactSensitiveKeepsDiagnostics(t *testing.T) {
+	for _, in := range []string{
+		`unknown province "Atlantis"; expected one of: Alava, Alicante/Alacant, Coruña (A)`,
+		"XML token exceeds the size limit",
+		"authorization required by the server",
+		"PRTR_Espana_MITECO_residuos2014.zip: line 3: unexpected element",
+		"Fri, 25 Dec 2026 10:00:00 GMT",
+	} {
+		if got := RedactSensitive(in); got != in {
+			t.Errorf("RedactSensitive(%q) = %q", in, got)
+		}
+	}
+}

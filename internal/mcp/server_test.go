@@ -1231,3 +1231,26 @@ func TestMCPMarshalBoundedExcludesNewline(t *testing.T) {
 		t.Fatalf("trimmed payload = %d, want %d", len(got), limit)
 	}
 }
+
+func TestWasteToolExplainsNamedRecipient(t *testing.T) {
+	for _, def := range listTools() {
+		if def.Name != "prtr_query_waste" {
+			continue
+		}
+		raw, err := json.Marshal(def)
+		if err != nil {
+			t.Fatal(err)
+		}
+		label, err := json.Marshal(def.InputSchema["properties"].(map[string]any)["label"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range []string{"named_recipient", "hazardous_within_spain", "cross-border"} {
+			if !strings.Contains(def.Description, part) || !strings.Contains(string(label), part) {
+				t.Errorf("tool or label description lacks %q: %s", part, raw)
+			}
+		}
+		return
+	}
+	t.Fatal("prtr_query_waste is not listed")
+}

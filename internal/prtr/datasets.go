@@ -38,7 +38,10 @@ func Datasets() *DatasetsResult {
 				Command: "prtr emissions", MCPTools: []string{"prtr_query_emissions", "prtr_list_pollutants"},
 				URLTemplate: base + "PRTR_Espana_MITECO_emisiones<YYYY>.zip",
 				FirstYear:   FirstEmissionsYear, LatestKnownYear: LatestVerifiedYear, QuantityUnit: "kg/year",
-				PublicationNotes: []string{"The file has no province; the province filter uses the current facility register."},
+				PublicationNotes: []string{
+					"The file has no province; the province filter uses the current facility register.",
+					"Files up to 2016 hold only values above the pollutant thresholds of Royal Decree 508/2007 (Annex II).",
+				},
 			},
 			{
 				ID: "waste", Description: "Annual off-site transfers of hazardous and non-hazardous waste",
@@ -48,11 +51,13 @@ func Datasets() *DatasetsResult {
 				PublicationNotes: []string{
 					"Files for 2012-2015 state neither the unit nor the province.",
 					"The file marks only hazardous transfers within Spain explicitly; other rows are reported as named_recipient or unlabelled, never as non-hazardous.",
+					"Royal Decree 508/2007 (art. 3.1.b) requires the recipient's name and address for cross-border movements of hazardous waste. To search all hazardous waste, include named_recipient alongside hazardous_within_spain.",
+					"Files up to 2016 cover only facilities whose yearly transfers exceed 2 t of hazardous waste or 2,000 t of non-hazardous waste (Royal Decree 508/2007, art. 3.1.b); individual rows can be smaller, including 0.",
 				},
 			},
 		},
 		Notes: []string{
-			"Series break: files up to 2016 hold only values above the reporting thresholds of Royal Decree 508/2007; files from 2017 on hold every validated value above zero. The two periods are not comparable.",
+			"Series break: files up to 2016 are limited by the reporting thresholds of Royal Decree 508/2007, which differ for emissions and waste (see the notes of each dataset); files from 2017 on hold every validated value above zero. The two periods are not comparable.",
 			"Without --year, commands try newer files first and fall back to the newest one published.",
 			"MITECO may republish past years; each result shows the date of the file it used.",
 		},

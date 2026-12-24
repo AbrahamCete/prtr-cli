@@ -150,6 +150,144 @@ func TestEmissionsWarnings(t *testing.T) {
 	}
 }
 
+func TestThresholdWarningsDifferByDataset(t *testing.T) {
+	c, _ := newTestClient(t, prtrtest.Files())
+	ctx := context.Background()
+	emissions, err := c.QueryEmissions(ctx, EmissionFilter{Year: 2016})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pollutants, err := c.ListPollutants(ctx, PollutantFilter{Year: 2016})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waste, err := c.QueryWaste(ctx, WasteFilter{Year: 2014})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recent, err := c.QueryWaste(ctx, WasteFilter{Year: 2024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	annex := []string{"Not comparable with 2017", "Royal Decree 508/2007", "Annex II"}
+	article := []string{"Not comparable with 2017", "Royal Decree 508/2007", "art. 3.1.b", "2 t of hazardous", "2,000 t of non-hazardous", "individual rows can be smaller"}
+	for _, tt := range []struct {
+		name         string
+		warnings     []string
+		want, absent []string
+	}{
+		{"emissions", emissions.Warnings, annex, []string{"3.1.b"}},
+		{"pollutants", pollutants.Warnings, annex, []string{"3.1.b"}},
+		{"waste", waste.Warnings, article, []string{"Annex II", "only values above"}},
+		{"waste after the break", recent.Warnings, nil, []string{"Not comparable", "3.1.b"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, part := range tt.want {
+				if !hasWarning(tt.warnings, part) {
+					t.Errorf("missing %q in %q", part, tt.warnings)
+				}
+			}
+			for _, part := range tt.absent {
+				if hasWarning(tt.warnings, part) {
+					t.Errorf("unexpected %q in %q", part, tt.warnings)
+				}
+			}
+		})
+	}
+}
+
+func TestDatasetsExplainThresholdsAndLabels(t *testing.T) {
+	d := Datasets()
+	notes := map[string]string{"general": strings.Join(d.Notes, "\n")}
+	for _, ds := range d.Datasets {
+		notes[ds.ID] = strings.Join(ds.PublicationNotes, "\n")
+	}
+	for id, parts := range map[string][]string{
+		"emissions": {"Annex II"},
+		"waste":     {"art. 3.1.b", "2 t of hazardous", "2,000 t of non-hazardous", "cross-border", LabelNamedRecipient, LabelHazardousSpain},
+		"general":   {"not comparable"},
+	} {
+		for _, part := range parts {
+			if !strings.Contains(notes[id], part) {
+				t.Errorf("%s notes lack %q: %s", id, part, notes[id])
+			}
+		}
+	}
+	if strings.Contains(notes["general"], "only values above") || strings.Contains(notes["waste"], "Annex II") {
+		t.Errorf("the emission thresholds are still applied to waste: %v", notes)
+	}
+}
+
+func TestZeroWasteQuantitiesAreReported(t *testing.T) {
+	c, _ := newTestClient(t, map[string][]byte{prtrtest.WasteFile(2008): prtrtest.WasteZip(2008,
+		prtrtest.Waste(2008, "4", "F", "Barcelona", "03 03 07 Desechos", "0.00000000000000", "D1 Depósito.", ""),
+		prtrtest.Waste(2008, "4", "F", "Barcelona", "03 01 05 Serrín", "0", "D1 Depósito.", ""),
+		prtrtest.Waste(2008, "4", "F", "Barcelona", "10 02 07 Residuos", "3.00000000000000", "D1 Depósito.", ""),
+		prtrtest.Waste(2008, "784", "G", "Soria", "10 02 07 Residuos", "0.40000000000000", "D1 Depósito.", ""),
+	)})
+	const text = "published quantity of 0"
+	for _, tt := range []struct {
+		name   string
+		filter WasteFilter
+		want   string // "" means no warning
+	}{
+		{"counts every match, not only the page", WasteFilter{Limit: 1}, text + ": 2"},
+		{"counts only matching rows", WasteFilter{WasteCode: "0303"}, text + ": 1"},
+		{"small quantities are not zero", WasteFilter{Province: "Soria"}, ""},
+		{"zeros outside the filter", WasteFilter{WasteCode: "10"}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.filter.Year = 2008
+			res, err := c.QueryWaste(context.Background(), tt.filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.want == "" && hasWarning(res.Warnings, text) || !hasWarning(res.Warnings, tt.want) {
+				t.Fatalf("warnings = %q, want %q", res.Warnings, tt.want)
+			}
+		})
+	}
+}
+
+func TestPollutantNameMatchReportsHiddenPollutants(t *testing.T) {
+	const pm10, pst = "Partículas (PM10)", "Partículas totales en suspensión (PST)"
+	c, _ := newTestClient(t, map[string][]byte{prtrtest.EmissionsFile(2024): prtrtest.Emissions(2024,
+		prtrtest.Emission(2024, "4", "F", pm10, "1", "Aire"),
+		prtrtest.Emission(2024, "4", "F", pst, "2", "Aire"),
+		prtrtest.Emission(2024, "5", "G", pst, "3", "Aire"),
+		prtrtest.Emission(2024, "6", "H", pm10, "4", "Aire"),
+		prtrtest.Emission(2024, "4", "F", "Monóxido de carbono (CO)", "5", "Aire"),
+		prtrtest.Emission(2024, "4", "F", "Dióxido de carbono (CO2)", "6", "Aire"),
+	)})
+	const text = "also match"
+	for _, tt := range []struct {
+		name   string
+		filter EmissionFilter
+		total  int
+		hidden bool
+	}{
+		{"name before the parenthesis", EmissionFilter{Pollutant: "Partículas"}, 2, true},
+		{"only the hidden pollutant has rows", EmissionFilter{Pollutant: "particulas", Facility: "5"}, 0, true},
+		{"nothing hidden under the other filters", EmissionFilter{Pollutant: "Partículas", Facility: "6"}, 1, false},
+		{"prefix selects both", EmissionFilter{Pollutant: "Partícula"}, 4, false},
+		{"longer name", EmissionFilter{Pollutant: "Partículas totales"}, 2, false},
+		{"full name", EmissionFilter{Pollutant: pm10}, 2, false},
+		{"symbols stay exact without a warning", EmissionFilter{Pollutant: "CO"}, 1, false},
+		{"symbols in any case", EmissionFilter{Pollutant: "co"}, 1, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.filter.Year = 2024
+			res, err := c.QueryEmissions(context.Background(), tt.filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Total != tt.total || hasWarning(res.Warnings, text) != tt.hidden || tt.hidden && !hasWarning(res.Warnings, pst) {
+				t.Fatalf("total = %d warnings = %q", res.Total, res.Warnings)
+			}
+		})
+	}
+}
+
 func TestQueryWaste(t *testing.T) {
 	c, _ := newTestClient(t, prtrtest.Files())
 	tests := []struct {
@@ -355,6 +493,8 @@ func TestPlacesCoverEveryPublishedSpelling(t *testing.T) {
 	for input, want := range map[string]string{
 		"alicante": "Alicante/Alacant", "Alacant": "Alicante/Alacant", "Illes Balears": "Balears (Illes)", "bizkaia": "Vizcaya",
 		"Las Palmas": "Palmas (Las)", "LA RIOJA": "Rioja (La)", "lérida": "Lleida", "Araba": "Alava", "valència": "Valencia/València",
+		"Araba/Álava": "Alava", "Lleida/Lérida": "Lleida", "Gipuzkoa/Guipúzcoa": "Guipúzcoa", "Bizkaia / Vizcaya": "Vizcaya",
+		"Alicante/Alacant": "Alicante/Alacant", "Alacant/Alicante": "Alicante/Alacant", "A Coruña/La Coruña": "Coruña (A)",
 	} {
 		if got, err := resolvePlace("province", provinceIndex, provinces, input); err != nil || got != want {
 			t.Errorf("province %q = %q, %v; want %q", input, got, err, want)
@@ -366,6 +506,18 @@ func TestPlacesCoverEveryPublishedSpelling(t *testing.T) {
 		if got, err := resolvePlace("region", regionIndex, regions, input); err != nil || got != want {
 			t.Errorf("region %q = %q, %v; want %q", input, got, err, want)
 		}
+	}
+}
+
+func TestBilingualPlacesMustAgree(t *testing.T) {
+	for _, input := range []string{"Soria/Madrid", "Madrid/Soria", "Araba//Álava/Soria", "Araba/Atlantis", "/"} {
+		var ve *ValidationError
+		if got, err := resolvePlace("province", provinceIndex, provinces, input); !errors.As(err, &ve) {
+			t.Errorf("province %q = %q, %v; want ValidationError", input, got, err)
+		}
+	}
+	if got, err := resolvePlace("region", regionIndex, regions, "País Vasco/Euskadi"); err != nil || got != "País Vasco" {
+		t.Errorf("bilingual region = %q, %v", got, err)
 	}
 }
 

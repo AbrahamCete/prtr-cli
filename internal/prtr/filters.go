@@ -120,13 +120,30 @@ func (f *pollutantFilter) match(name string) matchKind {
 	return kind
 }
 
+// matchesName reports whether the query is a pollutant's full name, or its name without the
+// part in parentheses, rather than its symbol.
+func (f *pollutantFilter) matchesName(name string) bool {
+	base, _, _ := strings.Cut(name, "(")
+	return FoldSearch(name) == f.folded || FoldSearch(base) == f.folded
+}
+
+// selectedByName reports whether some pollutant seen so far matched exactly by its name.
+func (f *pollutantFilter) selectedByName() bool {
+	for name, kind := range f.cache {
+		if kind == matchExact && f.matchesName(name) {
+			return true
+		}
+	}
+	return false
+}
+
 func (f *pollutantFilter) classify(name string) matchKind {
 	if FoldSearch(name) == f.folded {
 		return matchExact
 	}
-	base, rest, _ := strings.Cut(name, "(")
+	_, rest, _ := strings.Cut(name, "(")
 	best := matchNone
-	if FoldSearch(base) == f.folded {
+	if f.matchesName(name) {
 		best = matchExact
 	}
 	for _, group := range strings.Split(rest, "(") {

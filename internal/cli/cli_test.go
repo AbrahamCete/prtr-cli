@@ -283,3 +283,33 @@ func TestSanitizeText(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteErrorAfterCancellation(t *testing.T) {
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, human := range []bool{false, true} {
+		var errOut bytes.Buffer
+		if code := WriteError(canceled, &errOut, human, context.Canceled); code != ExitRuntime || !strings.Contains(errOut.String(), "operation canceled") {
+			t.Errorf("human=%v: exit = %d stderr = %q", human, code, errOut.String())
+		}
+	}
+
+	for name, delay := range map[string]time.Duration{"canceled before the write": 0, "canceled during the write": 50 * time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			r, w := io.Pipe() // nobody reads, so the write blocks
+			defer r.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), delay)
+			defer cancel()
+			done := make(chan int, 1)
+			go func() { done <- WriteError(ctx, w, false, context.Canceled) }()
+			select {
+			case code := <-done:
+				if code != ExitRuntime {
+					t.Fatalf("exit = %d", code)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("a blocked stderr hangs the final error")
+			}
+		})
+	}
+}

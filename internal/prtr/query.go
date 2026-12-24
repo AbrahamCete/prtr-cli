@@ -157,13 +157,17 @@ func (c *Client) newMeta(kind datasetKind, arc *archive, year int, filters map[s
 	meta.ReportingBasis = BasisAll
 	if year <= LastThresholdYear {
 		meta.ReportingBasis = BasisThreshold
-		meta.Warnings = append(meta.Warnings, ThresholdWarning(year))
+		meta.Warnings = append(meta.Warnings, thresholdWarning(kind, year))
 	}
 	return meta
 }
 
-// ThresholdWarning explains the 2016/2017 series break for a year before it.
-func ThresholdWarning(year int) string {
+// thresholdWarning explains the 2016/2017 series break for a year before it. Emission
+// thresholds apply to each value; the waste ones apply to the yearly total of a facility.
+func thresholdWarning(kind datasetKind, year int) string {
+	if kind == kindWaste {
+		return fmt.Sprintf("Not comparable with 2017 and later: the %d file covers only facilities whose yearly transfers exceed 2 t of hazardous waste or 2,000 t of non-hazardous waste (Royal Decree 508/2007, art. 3.1.b), and individual rows can be smaller, including 0; files from 2017 on hold every validated value above zero.", year)
+	}
 	return fmt.Sprintf("Not comparable with 2017 and later: the %d file holds only values above the reporting thresholds of Royal Decree 508/2007 (Annex II), while files from 2017 on hold every validated value above zero.", year)
 }
 
@@ -520,6 +524,13 @@ func (c *Client) QueryEmissions(ctx context.Context, f EmissionFilter) (*Emissio
 		if len(res.PollutantTotals) > 1 {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("The pollutant filter matches %d different pollutants; their quantities must not be added together.", len(res.PollutantTotals)))
 		}
+		if hidden := tiers[matchPrefix].totals.list(); best == matchExact && len(hidden) > 0 && pollutant.selectedByName() {
+			names := make([]string, len(hidden))
+			for i, p := range hidden {
+				names[i] = p.Name
+			}
+			res.Warnings = append(res.Warnings, fmt.Sprintf("The pollutant filter is the exact name of a pollutant, so only that one was selected. Others also match by the start of their words and were left out: %s. Filter by a longer name to query them.", strings.Join(names, "; ")))
+		}
 	}
 	return res, nil
 }
@@ -703,7 +714,7 @@ func (c *Client) QueryWaste(ctx context.Context, f WasteFilter) (*WasteResult, e
 		meta.Warnings = append(append([]string(nil), warn...), meta.Warnings...)
 		rows := newCollector(page, lessWaste)
 		var sum decimalSum
-		unitless, unregistered := false, 0
+		unitless, unregistered, zeros := false, 0, 0
 		err := c.stream(ctx, arc, wasteSchema, &meta, func(r record) error {
 			row, err := wasteFrom(r, year)
 			if err != nil {
@@ -736,6 +747,9 @@ func (c *Client) QueryWaste(ctx context.Context, f WasteFilter) (*WasteResult, e
 			}
 			rows.add(row)
 			sum.add(row.QuantityTonnes)
+			if row.QuantityTonnes == "0" {
+				zeros++
+			}
 			return nil
 		})
 		if err != nil {
@@ -743,6 +757,9 @@ func (c *Client) QueryWaste(ctx context.Context, f WasteFilter) (*WasteResult, e
 		}
 		if unitless {
 			meta.Warnings = append(meta.Warnings, fmt.Sprintf("The %d file does not state the unit of waste quantities or the province; tonnes are assumed, as in every other year.", year))
+		}
+		if zeros > 0 {
+			meta.Warnings = append(meta.Warnings, fmt.Sprintf("Matching rows with a published quantity of 0: %d. The source probably rounded small quantities down, so totals may be slightly low.", zeros))
 		}
 		if byCode != nil {
 			meta.Warnings = append(meta.Warnings, "Provinces come from the current facility register, not from the waste file.")

@@ -49,22 +49,31 @@ prtr waste --waste-code "03 03" --treatment R1 --year 2023
   `truncated` tell whether more rows remain.
 - Text filters ignore case and accents.
 - A pollutant symbol matches exactly: `CO` selects neither CO2 nor cobalt (`Co`).
+- An exact pollutant name wins over longer ones: `Partículas` selects `Partículas (PM10)`, and a
+  warning names the others that also match, such as `Partículas totales en suspensión (PST)`.
 - Without `--year`, the newest published file is used, with a warning if a more recent year is not
   out yet. An explicit year never falls back.
 - Exit codes: `0` ok, `1` runtime or upstream error, `2` usage error, `3` not found.
 
 ## Know the data
 
-- **Series break in 2017.** Files up to 2016 hold only values above the reporting thresholds of
-  Royal Decree 508/2007. Files from 2017 on hold every validated value above zero. Do not compare
-  across the break. Results carry `reporting_basis`, and years up to 2016 add a warning.
+- **Series break in 2017.** Files up to 2016 are limited by the thresholds of Royal Decree 508/2007.
+  Emission files hold only values above the pollutant thresholds of Annex II. Waste files cover the
+  facilities whose yearly transfers exceed 2 t of hazardous waste or 2,000 t of non-hazardous waste
+  (art. 3.1.b), so individual rows can be smaller, including 0. Files from 2017 on hold every
+  validated value above zero. Do not compare across the break. Results carry `reporting_basis`, and
+  years up to 2016 add a warning.
 - **No coordinates.** The files locate facilities by address only.
 - **Provinces.** Emission files have none, and neither do the waste files for 2012-2015. The
   province filter then uses the current register, and a warning counts the rows left out because
   their facility is no longer in it.
 - **Hazardous waste.** The source labels only hazardous waste sent within Spain
   (`hazardous_within_spain`). Other rows are `named_recipient` or `unlabelled`. Most unlabelled rows
-  are non-hazardous, but the file does not say so.
+  are non-hazardous, but the file does not say so. Royal Decree 508/2007 (art. 3.1.b) requires the
+  recipient's name and address for cross-border movements of hazardous waste. To search all hazardous
+  waste, query `named_recipient` as well as `hazardous_within_spain`.
+- **Zero quantities.** Some waste rows are published as 0, mainly in Catalonia in 2007-2009, probably
+  because the source rounded them. A warning counts the matching ones.
 - **Units.** Waste files for 2012-2015 do not state the unit. Tonnes are assumed, with a warning.
 - **Malformed XML.** The 2014 waste file contains an unescaped `&`. It is repaired in memory, with a
   warning. Any other XML error stops the query.

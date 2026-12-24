@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/AbrahamCete/prtr-cli/internal/prtr"
@@ -89,7 +90,7 @@ func EffectiveHumanFlag(args []string) bool {
 }
 
 // WriteError writes a structured JSON (or sanitized human) error message to w
-// respecting ctx cancellation, and returns the stable process exit code.
+// and returns the stable process exit code.
 func WriteError(ctx context.Context, w io.Writer, human bool, err error) int {
 	exitCode, code, status, retryAfter, msg := ClassifyError(err)
 	if w == nil {
@@ -101,7 +102,7 @@ func WriteError(ctx context.Context, w io.Writer, human bool, err error) int {
 		if retryAfter != "" {
 			fmt.Fprintf(&buf, "Retry-After: %s\n", sanitizeText(retryAfter))
 		}
-		_ = writeContext(ctx, w, buf.Bytes())
+		_ = writeFinal(ctx, w, buf.Bytes())
 		return exitCode
 	}
 	env := errorEnvelope{
@@ -117,9 +118,26 @@ func WriteError(ctx context.Context, w io.Writer, human bool, err error) int {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if encErr := enc.Encode(env); encErr == nil {
-		_ = writeContext(ctx, w, escapeJSONDisplayControls(buf.Bytes()))
+		_ = writeFinal(ctx, w, escapeJSONDisplayControls(buf.Bytes()))
 	}
 	return exitCode
+}
+
+// finalWriteGrace is how long the final error may keep writing after cancellation.
+const finalWriteGrace = 150 * time.Millisecond
+
+// writeFinal writes the last message of the process. Unlike writeContext it still writes
+// when ctx is already canceled, because that error is what explains the exit; a blocked
+// stderr is abandoned finalWriteGrace after the cancellation.
+func writeFinal(ctx context.Context, w io.Writer, data []byte) error {
+	if ctx == nil || ctx.Done() == nil {
+		return writeContext(ctx, w, data)
+	}
+	graceCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(finalWriteGrace, cancel) })
+	defer stop()
+	return writeContext(graceCtx, w, data)
 }
 
 func escapeJSONDisplayControls(raw []byte) []byte {

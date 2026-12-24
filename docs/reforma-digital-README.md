@@ -17,14 +17,18 @@ Sin `--year` usa el último fichero publicado y avisa si el año más reciente a
 
 ## Límites que conviene conocer
 
-- **Cambio de serie en 2017**: hasta 2016 solo figuran los valores que superan los umbrales del Real
-  Decreto 508/2007; desde 2017, todos los valores validados mayores que cero. Los dos periodos no
-  son comparables, y cada resultado de 2016 o anterior incluye un aviso.
+- **Cambio de serie en 2017**: hasta 2016 se aplican los umbrales del Real Decreto 508/2007. En emisiones
+  solo figuran los valores que superan los del anexo II. En residuos figuran los complejos que
+  transfieren al año más de 2 t de peligrosos o 2.000 t de no peligrosos (art. 3.1.b), y una fila
+  suelta puede ser menor, incluso 0. Desde 2017 figuran todos los valores validados mayores que
+  cero. Los dos periodos no son comparables; los resultados hasta 2016 incluyen un aviso.
 - **Sin coordenadas**: los ficheros solo contienen direcciones.
 - **Provincia**: las emisiones no la incluyen, y los residuos de 2012 a 2015 tampoco. El filtro usa el
   registro vigente e indica cuántas filas quedan fuera porque su complejo ya no figura en él.
 - **Residuos peligrosos**: la fuente solo marca los tratados dentro de España. El resto aparece como
-  `named_recipient` o `unlabelled`; no debe interpretarse como «no peligroso».
+  `named_recipient` o `unlabelled`; no debe interpretarse como «no peligroso». El citado art. 3.1.b
+  exige el nombre y la dirección del destinatario en los movimientos transfronterizos de residuos
+  peligrosos: para buscarlos todos, consulte `named_recipient` además de `hazardous_within_spain`.
 - Los residuos de 2012 a 2015 no indican la unidad; se asumen toneladas, con un aviso.
 - El MITECO puede republicar años anteriores; cada resultado muestra la fecha del fichero.
 
